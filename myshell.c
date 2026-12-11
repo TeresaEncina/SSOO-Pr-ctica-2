@@ -1,46 +1,201 @@
 #include <stdio.h>
 #include <string.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include "parser.h"
 
-    #define Tam_Linea 1024
 
 
-static tline *testV(void)                                        /* Definimos una función privada para comprobar los argumentos recibidos */
-{
-    char linea [Tam_Linea];                                      /* Usamos la variable de tamaño de linea, y deficnimos un char linea con ese tamaño */
+
+#define Tam_Linea 1024
+
+
+
+
+static tline *testV(void) {                                      /* Definimos una función privada para comprobar los argumentos recibidos */
+    
+    char linea[Tam_Linea];                                       /* Usamos la constante de tamaño de línea y definimos un char linea con ese tamaño */
     size_t aux_1;                                                /* Definimos un auxiliar con size_t, el cual hemos incluido más arriba */
     tline *lineas;                                               /* Definimos un puntero auxiliar de tline */
 
-    printf("msh> ");                                             /* Imprimimos msh>  en la salida normal, en la estándar. */
-    fflush(stdout);                                              /* Se muestra msh>  en pantalla de inmediato, si o si  */
+    printf("msh> ");                                             /* Imprimimos msh> en la salida normal, en la estándar */
+    fflush(stdout);                                              /* Se muestra msh> en pantalla de inmediato, sí o sí */
 
-    if (fgets(linea, sizeof(linea), stdin) == NULL) {            /* Leemos desde stdin, el tamaño definido en linea, y luego valoramos, si hay un error, u otra razón que no lo haga valido, termina */
-
+    if (fgets(linea, sizeof(linea), stdin) == NULL) {            /* Leemos desde stdin el tamaño de linea; si hay error o EOF, salimos */
+       
         return NULL;                                             /* Devuelve NULL */
-
+   
     }
 
-    aux_1 = strlen(linea);                                       /* Cuantos caracteres tiene linea */
+    aux_1 = strlen(linea);                                       /* Cuántos caracteres tiene linea */
 
-    if (aux_1 > 0 && linea[aux_1 - 1] == '\n') {                 /*  */
-
-        linea[aux_1 - 1] = '\0';
-
+    if (aux_1 > 0 && linea[aux_1 - 1] == '\n') {                 /* Comprueba que no esté vacía y que lo último sea un salto de línea */
+       
+        linea[aux_1 - 1] = '\0';                                 /* Limpiamos el salto de línea final */
+    
     }
 
-    if (linea[0] == '\0') {
-
-        return NULL;
-
+    if (linea[0] == '\0') {                                      /* Comprobamos si la línea quedó vacía (por ejemplo, solo un salto de línea) */
+        
+        return NULL;                                             /* Devuelve NULL si no hay nada que analizar */
+    
     }
 
-    lineas = tokenize(line);
-    if (lineas == NULL || lineas->ncommands <= 0) {
-
-        return NULL;
-
+    lineas = tokenize(linea);                                    /* Usamos tokenize() pasando linea para separar mandatos, tuberías, redirecciones y fondo */
+    
+    if (lineas == NULL || lineas->ncommands <= 0) {              /* Comprobamos si tokenize() devolvió NULL o si no detectó ningún mandato */
+        
+        return NULL;                                             /* Devuelve NULL */
+    
     }
 
-    return lineas;
+    return lineas;                                               /* Devuelve la estructura lineas ya validada */
+
+}
+
+
+
+
+
+
+static void arreglar_tuberias (int (*tubos)[2], int aux_tuberias) {   /* Cierra los extremos de las tuberías */
+    
+    int aux_2;                                                   /* variable puesta para recorrer, es como un indie */
+
+    for (aux_2 = 0; aux_2 < aux_tuberias; aux_2++) {                /* Recorremos las tuberias con un for */
+       
+        close(tubos[aux_2][0]);                                  /* Cerramos la lectura */
+        
+        close(tubos[aux_2][1]);                                  /* Cerramos la escritura */
+    
+    }
+
+}
+
+
+
+
+
+
+static void ejecutar(const tline *lineas) {                      /* Ejecuta los mandatos enlazados por tuberías si ncommands > 1 */
+    
+    int aux_3;                                                   /* Índice para recorrer cada mandato de lineas->commands */
+    pid_t aux_pid;                                               /* el deuvelto por fork */
+    int aux_estado;                                              /* aux_estado de finalización devuelto por waitpid() */
+    int aux_tuberias;                                            /* numero de tuberias que necesitamos */
+    int tubos[Tam_Linea][2];                                     /* Arreglo de descriptores para las tuberías */
+
+    if (lineas == NULL || lineas->ncommands <= 0) {              /* volvemos a comprobar el lineas pasado */
+        
+        return;                                                  /* Sale si no hay mandatos */
+    
+    }
+
+    aux_tuberias = lineas->ncommands - 1;                        /* Estableemos en número de tuberias que necesitamos, que es una menos que los mandatos */
+    
+    if (aux_tuberias >= Tam_Linea) {                             /* Comprobamos que no se haya ido */
+        
+        return;                                                  /* Sale */
+    
+    }
+
+    for (aux_3 = 0; aux_3 < aux_tuberias; aux_3++) {             /* Creamos las tuberias antes de los hijos */
+        
+        if (pipe(tubos[aux_3]) < 0) {                            /* Crea lectura en [0] y escritura en [1] */
+                                                
+            arreglar_tuberias(tubos, aux_3);                     /* Usamos la función, para cerrar ambos extremos de nuestra tuberia */
+            
+            return;                                              /* terminamos */
+        
+        }
+   
+    }
+
+    for (aux_3 = 0; aux_3 < lineas->ncommands; aux_3++) {        /* Crea un proceso hijo por cada mandato */
+        
+        if (lineas->commands[aux_3].argv == NULL || lineas->commands[aux_3].argv[0] == NULL) {           /* Comprueba que exista el mandato y su nombre */
+            
+            continue;                                            /* Salta si el mandato está vacío */
+        
+        }
+
+        if (lineas->commands[aux_3].filename == NULL) {          /* Si no existe el ejecutable en el sistema */
+           
+            fprintf(stderr, "%s: No se encuentra el mandato\n", lineas->commands[aux_3].argv[0]); /* Avisa por stderr */
+            
+            continue;                                            /* Continúa con el siguiente mandato */
+        
+        }
+
+        aux_pid = fork();                                        /* Crea el hijo correspondiente al mandato aux_3 */
+        
+        if (aux_pid < 0) {                                       /* Comprueba si fork() falló */
+            
+            perror("fork");                                      /* Muestra el error del sistema */
+            arreglar_tuberias(tubos, aux_tuberias);                   /* Cierra todas las tuberías abiertas */
+            
+            return;                                              /* Aborta el resto de la línea */
+        
+        }
+
+        if (aux_pid == 0) {                                      /* Rama del proceso hijo */
+            
+            if (aux_3 > 0) {                                     /* Si no es el primer mandato, toma entrada de la tubería anterior */
+               
+                dup2(tubos[aux_3 - 1][0], STDIN_FILENO);         /* Redirige stdin a lectura de la tubería previa */
+           
+            }
+            
+            if (aux_3 < aux_tuberias) {                             /* Si no es el último mandato, envía salida a la tubería actual */
+              
+                dup2(tubos[aux_3][1], STDOUT_FILENO);            /* Redirige stdout a escritura de la tubería actual */
+            
+            }
+
+            arreglar_tuberias(tubos, aux_tuberias);                   /* Cierra todos los descriptores de tubería heredados */
+            execv(lineas->commands[aux_3].filename, lineas->commands[aux_3].argv); /* Ejecuta el mandato */
+            
+            _exit(1);                                            /* Termina el hijo sin vaciar búferes heredados */
+        
+        }
+    
+    }
+
+    arreglar_tuberias(tubos, aux_tuberias);                           /* El padre cierra sus extremos para que los hijos reciban EOF */
+
+    for (aux_3 = 0; aux_3 < lineas->ncommands; aux_3++) {        /* Espera a que terminen todos los hijos lanzados */
+        
+        wait(&aux_estado);                                           /* Recoge el aux_estado de cada hijo */
+    
+    }
+
+}
+
+
+
+
+
+
+
+int main(void) {                                                 /* Bucle principal de la minishell */
+    
+    tline *lineas;                                               /* Puntero donde guardaremos los mandatos usando testV */
+
+    while (1) {                                                  /* Repite hasta interrumpir o cerrar la entrada */
+        
+        lineas = testV();                                        /* Lee, limpia y comprueba la línea */
+        
+        if (lineas == NULL) {                                    /* Si no hay mandatos válidos */
+           
+            continue;                                            /* Vuelve a mostrar el prompt */
+        
+        }
+       
+        ejecutar(lineas);                                        /* Ejecuta los mandatos */
+    
+    }
+
+    return 0;                                                    /* Fin normal del programa */
 
 }
