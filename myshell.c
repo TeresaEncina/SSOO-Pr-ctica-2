@@ -14,7 +14,7 @@
 
 
 
-static tline *testV(void) {                                      /* Definimos una función privada para comprobar los argumentos recibidos */
+static tline *testV(void) {                                      /* Definimos una función para comprobar los argumentos recibidos */
     
     char linea[Tam_Linea];                                       /* Usamos la constante de tamaño de línea y definimos un char linea con ese tamaño */
     size_t aux_1;                                                /* Definimos un auxiliar con size_t, el cual hemos incluido más arriba */
