@@ -3,6 +3,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include "parser.h"
 
 
@@ -86,19 +87,27 @@ static void ejecutar(const tline *lineas) {                      /* Ejecuta los 
     int aux_tuberias;                                            /* numero de tuberias que necesitamos */
     int tubos[Tam_Linea][2];                                     /* Arreglo de descriptores para las tuberías */
 
+
+
     if (lineas == NULL || lineas->ncommands <= 0) {              /* volvemos a comprobar el lineas pasado */
         
         return;                                                  /* Sale si no hay mandatos */
     
     }
 
+
+
     aux_tuberias = lineas->ncommands - 1;                        /* Estableemos en número de tuberias que necesitamos, que es una menos que los mandatos */
     
+
+
     if (aux_tuberias >= Tam_Linea) {                             /* Comprobamos que no se haya ido */
         
         return;                                                  /* Sale */
     
     }
+
+
 
     for (aux_3 = 0; aux_3 < aux_tuberias; aux_3++) {             /* Creamos las tuberias antes de los hijos */
         
@@ -112,13 +121,20 @@ static void ejecutar(const tline *lineas) {                      /* Ejecuta los 
    
     }
 
+
+
+
     for (aux_3 = 0; aux_3 < lineas->ncommands; aux_3++) {        /* Crea un proceso hijo por cada mandato */
+       
         
+
         if (lineas->commands[aux_3].argv == NULL || lineas->commands[aux_3].argv[0] == NULL) {           /* Comprueba que exista el mandato y su nombre */
             
             continue;                                            /* Salta si el mandato está vacío */
         
         }
+
+
 
         if (lineas->commands[aux_3].filename == NULL) {          /* Si no existe el ejecutable en el sistema */
            
@@ -128,8 +144,12 @@ static void ejecutar(const tline *lineas) {                      /* Ejecuta los 
         
         }
 
+
+
         aux_pid = fork();                                        /* Crea el hijo correspondiente al mandato aux_3 */
         
+
+
         if (aux_pid < 0) {                                       /* Comprueba si fork() falló */
             
             perror("fork");                                      /* Muestra el error del sistema */
@@ -139,37 +159,135 @@ static void ejecutar(const tline *lineas) {                      /* Ejecuta los 
         
         }
 
+
+
         if (aux_pid == 0) {                                      /* Rama del proceso hijo */
+           
+           
+            int aux_fd;                                          /* Descriptor temporal para abrir ficheros de redirección */
+          
             
+
             if (aux_3 > 0) {                                     /* Si no es el primer mandato, toma entrada de la tubería anterior */
                
                 dup2(tubos[aux_3 - 1][0], STDIN_FILENO);         /* Redirige stdin a lectura de la tubería previa */
            
             }
             
+
+
             if (aux_3 < aux_tuberias) {                             /* Si no es el último mandato, envía salida a la tubería actual */
               
                 dup2(tubos[aux_3][1], STDOUT_FILENO);            /* Redirige stdout a escritura de la tubería actual */
             
             }
 
+
+
             arreglar_tuberias(tubos, aux_tuberias);                   /* Cierra todos los descriptores de tubería heredados */
+
+
+
+            if (aux_3 == 0 && lineas->redirect_input != NULL) {   /* Redirección de entrada (<) en el primer mandato */
+                
+                
+                aux_fd = open(lineas->redirect_input, O_RDONLY); /* Abre el fichero de entrada en solo lectura */
+                
+                
+                if (aux_fd < 0) {                                /* Comprueba si falló la apertura */
+                   
+                    
+                    perror(lineas->redirect_input);              /* Muestra el error por stderr */
+                    _exit(1);                                    /* Sale del hijo sin ejecutar el mandato */
+                
+                
+                }
+                
+                
+                dup2(aux_fd, STDIN_FILENO);                      /* Conecta la entrada estándar al fichero */
+                close(aux_fd);                                   /* Cierra el descriptor original tras duplicar */
+            
+            
+            }
+
+
+
+            if (aux_3 == aux_tuberias && lineas->redirect_output != NULL) { /* Redirección de salida (>) en el último mandato */
+               
+               
+                aux_fd = open(lineas->redirect_output, O_WRONLY | O_CREAT | O_TRUNC, 0666); /* Abre/crea y trunca salida */
+               
+                
+                if (aux_fd < 0) {                                /* Comprueba si falló la apertura */
+                    
+                    
+                    perror(lineas->redirect_output);             /* Muestra el error por stderr */
+                    _exit(1);                                    /* Sale del hijo sin ejecutar el mandato */
+                
+                
+                }
+                
+                
+                dup2(aux_fd, STDOUT_FILENO);                     /* Conecta la salida estándar al fichero */
+                close(aux_fd);                                   /* Cierra el descriptor original tras duplicar */
+            
+            
+            }
+
+
+
+
+
+            if (aux_3 == aux_tuberias && lineas->redirect_error != NULL) { /* Redirección de error (>&) en el último mandato */
+                
+                
+                aux_fd = open(lineas->redirect_error, O_WRONLY | O_CREAT | O_TRUNC, 0666); /* Abre/crea y trunca error */
+                
+                
+                if (aux_fd < 0) {                                /* Comprueba si falló la apertura */
+                   
+                    perror(lineas->redirect_error);              /* Muestra el error por stderr */
+                    
+                    _exit(1);                                    /* Sale del hijo sin ejecutar el mandato */
+                
+                }
+               
+               
+                dup2(aux_fd, STDERR_FILENO);                     /* Conecta la salida de error al fichero */
+                close(aux_fd);                                   /* Cierra el descriptor original tras duplicar */
+            
+            
+            }
+
+
+
             execv(lineas->commands[aux_3].filename, lineas->commands[aux_3].argv); /* Ejecuta el mandato */
             
+
+
             _exit(1);                                            /* Termina el hijo sin vaciar búferes heredados */
         
+
+
         }
     
     }
 
-    arreglar_tuberias(tubos, aux_tuberias);                           /* El padre cierra sus extremos para que los hijos reciban EOF */
 
-    for (aux_3 = 0; aux_3 < lineas->ncommands; aux_3++) {        /* Espera a que terminen todos los hijos lanzados */
+
+    arreglar_tuberias(tubos, aux_tuberias);                       /* El padre cierra sus extremos para que los hijos */
+
+
+
+    for (aux_3 = 0; aux_3 < lineas->ncommands; aux_3++) {        /* Esperamos a que terminen todos los hijos */
         
-        wait(&aux_estado);                                           /* Recoge el aux_estado de cada hijo */
+
+        wait(&aux_estado);                                        /* Recoge el aux_estado de cada hijo */
     
+
     }
 
+    
 }
 
 
