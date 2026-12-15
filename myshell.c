@@ -79,7 +79,7 @@ static void arreglar_tuberias (int (*tubos)[2], int aux_tuberias) {   /* Cierra 
 
 
 
-static void ejecutar(const tline *lineas) {                      /* Ejecuta los mandatos enlazados por tuberías si ncommands > 1 */
+static int ejecutar(const tline *lineas) {                       /* Ejecuta los mandatos enlazados por tuberías si ncommands > 1 */
     
     int aux_3;                                                   /* Índice para recorrer cada mandato de lineas->commands */
     pid_t aux_pid;                                               /* el deuvelto por fork */
@@ -91,7 +91,7 @@ static void ejecutar(const tline *lineas) {                      /* Ejecuta los 
 
     if (lineas == NULL || lineas->ncommands <= 0) {              /* volvemos a comprobar el lineas pasado */
         
-        return;                                                  /* Sale si no hay mandatos */
+        return 0;                                                /* Sale si no hay mandatos */
     
     }
 
@@ -103,7 +103,7 @@ static void ejecutar(const tline *lineas) {                      /* Ejecuta los 
 
     if (aux_tuberias >= Tam_Linea) {                             /* Comprobamos que no se haya ido */
         
-        return;                                                  /* Sale */
+        return 0;                                                /* Sale */
     
     }
 
@@ -115,7 +115,7 @@ static void ejecutar(const tline *lineas) {                      /* Ejecuta los 
                                                 
             arreglar_tuberias(tubos, aux_3);                     /* Usamos la función, para cerrar ambos extremos de nuestra tuberia */
             
-            return;                                              /* terminamos */
+            return 0;                                            /* terminamos */
         
         }
    
@@ -131,6 +131,15 @@ static void ejecutar(const tline *lineas) {                      /* Ejecuta los 
         if (lineas->commands[aux_3].argv == NULL || lineas->commands[aux_3].argv[0] == NULL) {           /* Comprueba que exista el mandato y su nombre */
             
             continue;                                            /* Salta si el mandato está vacío */
+        
+        }
+
+
+
+        if (aux_3 == 0 && strcmp(lineas->commands[aux_3].argv[0], "exit") == 0) { /* Comprueba si el mandato interno es exit */
+            
+            arreglar_tuberias(tubos, aux_tuberias);              /* Cierra las tuberías abiertas */
+            return 1;                                            /* Indica a main() que debe terminar la minishell */
         
         }
 
@@ -155,7 +164,7 @@ static void ejecutar(const tline *lineas) {                      /* Ejecuta los 
             perror("fork");                                      /* Muestra el error del sistema */
             arreglar_tuberias(tubos, aux_tuberias);                   /* Cierra todas las tuberías abiertas */
             
-            return;                                              /* Aborta el resto de la línea */
+            return 0;                                            /* Aborta el resto de la línea */
         
         }
 
@@ -287,6 +296,7 @@ static void ejecutar(const tline *lineas) {                      /* Ejecuta los 
 
     }
 
+    return 0;                                                    /* Continúa con normalidad en el bucle principal */
     
 }
 
@@ -299,6 +309,7 @@ static void ejecutar(const tline *lineas) {                      /* Ejecuta los 
 int main(void) {                                                 /* Bucle principal de la minishell */
     
     tline *lineas;                                               /* Puntero donde guardaremos los mandatos usando testV */
+    int salir;                                                   /* Indica si se debe salir del bucle de la minishell */
 
     while (1) {                                                  /* Repite hasta interrumpir o cerrar la entrada */
         
@@ -310,7 +321,13 @@ int main(void) {                                                 /* Bucle princi
         
         }
        
-        ejecutar(lineas);                                        /* Ejecuta los mandatos */
+        salir = ejecutar(lineas);                                /* Ejecuta los mandatos y comprueba si se pidió exit */
+        
+        if (salir != 0) {                                        /* Si se ejecutó exit */
+            
+            break;                                               /* Sale del bucle principal */
+        
+        }
     
     }
 
