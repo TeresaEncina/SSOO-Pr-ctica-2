@@ -13,14 +13,27 @@
 
 #define Tam_Linea 1024
 
+typedef struct {
+    int id;
+    char nombre[Tam_Linea];
+    pid_t pid;
+    } ttrabajo;
+
+ttrabajo trabajos[Tam_Linea];
+int n_trabajos = 0;
+int siguiente_id = 1;
 
 
-
+pid_t pid_terminado;
+int i, j;
+int aux_estado;
 static tline *testV(void) {                                      /* Definimos una función para comprobar los argumentos recibidos */
     
     char linea[Tam_Linea];                                       
     size_t aux_1;                                                
-    tline *lineas;                                               
+    tline *lineas;  
+    
+
 
     printf("msh> ");                                             
     fflush(stdout);                                              
@@ -84,8 +97,11 @@ static void arreglar_tuberias (int (*tubos)[2], int aux_tuberias) {   /* Cierra 
 
 static int ejecutar(const tline *lineas) {                       /* Ejecuta los mandatos enlazados por tuberías si ncommands > 1 */
     
+    
     int aux_3;                                                   
-    pid_t aux_pid;                                               
+    pid_t aux_pid;   
+    pid_t pids[Tam_Linea];
+    int n_hijos=0;                                            
     int aux_estado;                                              
     int aux_tuberias;                                            
     int tubos[Tam_Linea][2];                                    
@@ -95,6 +111,7 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
     long aux_val;                                                
     char *aux_end;                                               
     int aux_fd;                                                  
+
 
 
 
@@ -273,7 +290,28 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
 
         aux_pid = fork();                                        /* Crea el hijo correspondiente al mandato aux_3 */
         
+        if (aux_pid > 0) {
 
+    pids[n_hijos] = aux_pid;
+    
+    n_hijos++;
+
+    if (lineas->background == 1 && n_trabajos < Tam_Linea) {
+
+        trabajos[n_trabajos].id = siguiente_id;
+        trabajos[n_trabajos].pid = aux_pid;
+
+        snprintf(trabajos[n_trabajos].nombre,                   /*Guardo la información del mandato para mostrarla cuando se acabe*/
+                 Tam_Linea, "%s",
+                 lineas->commands[aux_3].argv[0]);
+
+        printf("[%d] %d\n", siguiente_id, (int)aux_pid);
+
+        siguiente_id++;
+        n_trabajos++;
+    }
+}
+        
 
         if (aux_pid < 0) {                                       /* Comprueba si fork() falló */
             
@@ -405,22 +443,26 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
     arreglar_tuberias(tubos, aux_tuberias);                      /* El padre cierra sus extremos para que los hijos */
 
 
+    if (lineas->background == 1) {
 
-    for (aux_3 = 0; aux_3 < lineas->ncommands; aux_3++) {        /* Esperamos a que terminen todos los hijos */
-        
-
-        wait(&aux_estado);                                       
-
+    if (n_hijos > 0) {
+      return 0;                                                 /* Si hay hijos en segundo plano, no esperamos a que terminen */
     }
 
-    return 0;                                                    
+
+    } else {
+
+     for (aux_3 = 0; aux_3 < n_hijos; aux_3++) {
+        waitpid(pids[aux_3], &aux_estado, 0);           /*Esperamos a que acaben los procesos*/
+    }
+
+    return 0;
+    }
+
+
+                                                      
     
 }
-
-
-
-
-
 
 
 int main(void) {                                                 /* Bucle principal de la minishell */
@@ -429,7 +471,28 @@ int main(void) {                                                 /* Bucle princi
     int salir;                                                   
 
     while (1) {                                                  /* Repite hasta interrumpir o cerrar la entrada */
-        
+                
+        while ((pid_terminado = waitpid(-1, &aux_estado, WNOHANG)) > 0) {
+
+    for (i = 0; i < n_trabajos; i++) {
+
+        if (trabajos[i].pid == pid_terminado) {
+
+        printf("[%d] %s terminado\n",
+        trabajos[i].id,
+        trabajos[i].nombre);
+
+            for (j = i; j < n_trabajos - 1; j++) {
+                trabajos[j] = trabajos[j + 1];
+            }
+
+            n_trabajos--;
+
+            break;
+        }
+    }
+}
+
         lineas = testV();                                        /* Lee, limpia y comprueba la línea */
         
         if (lineas == NULL) {                                    /* Si no hay mandatos válidos */
