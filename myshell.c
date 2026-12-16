@@ -97,23 +97,26 @@ static void ejecutar_bg(int id)
     int k;
     int encontrado = -1;
 
-    if (id == 0) {
-                                                                    /* Buscar el último trabajo pausado */
-        for (k = n_trabajos - 1; k >= 0; k--) {
-            if (trabajos[k].parado == 1) {
-                encontrado = k;
-                break;
+        if (id == 0) {                                  /* Buscar el último mandato parado */
+            k = n_trabajos - 1;
+
+            while (k >= 0 && encontrado == -1) {
+                if (trabajos[k].parado == 1) {
+                    encontrado = k;
+                }
+                k--;
+            }
+
+        } else {                        /* Buscar por identificador */
+            k = 0;
+
+            while (k < n_trabajos && encontrado == -1) {
+                if (trabajos[k].id == id && trabajos[k].parado == 1) {
+                    encontrado = k;
+                }
+                k++;
             }
         }
-    } else {
-                                                                    /* Buscar por identificador */
-        for (k = 0; k < n_trabajos; k++) {
-            if (trabajos[k].id == id && trabajos[k].parado == 1) {
-                encontrado = k;
-                break;
-            }
-        }
-    }
 
     if (encontrado == -1) {
         return;
@@ -134,7 +137,7 @@ static void ejecutar_bg(int id)
 
 static int ejecutar(const tline *lineas) {                       /* Ejecuta los mandatos enlazados por tuberías si ncommands > 1 */
     
-    
+    int cont;
     int aux_3;                                                   
     pid_t aux_pid;   
     pid_t pids[Tam_Linea];
@@ -216,6 +219,38 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
         
         }
         
+            if (strcmp(lineas->commands[aux_3].argv[0], "jobs") == 0) {
+
+            if (lineas->ncommands > 1) {
+
+                
+
+            fprintf(stderr, "jobs: no se puede ejecutar con pipes\n");
+            continue;
+    }
+
+            
+    for (cont = 0; cont < n_trabajos; cont++) {
+
+        printf("[%d] ", trabajos[cont].id);                 /*Bucle para imprimir los mandatos*/
+
+        if (cont == n_trabajos - 1) {
+            printf("+ ");
+        } else {
+            printf("- ");
+        }
+
+        if (trabajos[cont].parado == 1) {
+            printf("Parado ");
+        } else {
+            printf("Ejecutándose ");
+        }
+
+        printf("%s\n", trabajos[cont].nombre);
+    }
+
+            continue;
+            }
         if (strcmp(lineas->commands[aux_3].argv[0], "bg") == 0) {
 
             
@@ -360,12 +395,16 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
 
     if (lineas->background == 1 && n_trabajos < Tam_Linea) {
 
-        trabajos[n_trabajos].id = siguiente_id;
+        trabajos[n_trabajos].id = siguiente_id;             /*Guardo la información del mandato para mostrarla cuando se acabe*/
         trabajos[n_trabajos].pid = aux_pid;
 
-        snprintf(trabajos[n_trabajos].nombre,                   /*Guardo la información del mandato para mostrarla cuando se acabe*/
-                 Tam_Linea, "%s",
-                 lineas->commands[aux_3].argv[0]);
+        strcpy(trabajos[n_trabajos].nombre,lineas->commands[aux_3].argv[0]);                   /*Se guarda el nombre del mandato*/
+
+        printf("%s\n", trabajos[n_trabajos].nombre);
+
+        printf("[%d] %s parado\n",
+            siguiente_id,
+            trabajos[n_trabajos].nombre);
 
         printf("[%d] %d\n", siguiente_id, (int)aux_pid);
 
@@ -534,9 +573,10 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
                 trabajos[n_trabajos].pid = pids[aux_3];
                 trabajos[n_trabajos].parado = 1;
 
-                snprintf(trabajos[n_trabajos].nombre,
-                        Tam_Linea, "%s",
-                        lineas->commands[aux_3].argv[0]);
+                strcpy(trabajos[n_trabajos].nombre,       /* Se guarda el nombre del mandato */
+                lineas->commands[aux_3].argv[0]);
+
+                printf("%s\n", trabajos[n_trabajos].nombre);
 
                 printf("[%d] %s parado\n",
                     siguiente_id,
@@ -584,7 +624,7 @@ int main(void) {                                                 /* Bucle princi
 
         if (trabajos[i].pid == pid_terminado) {
 
-        printf("[%d] %s terminado\n",
+        printf("[%d] %s terminado\n",                                  /*Muestra los trabajos finalizados si los hay*/
         trabajos[i].id,                                                     
         trabajos[i].nombre);
 
