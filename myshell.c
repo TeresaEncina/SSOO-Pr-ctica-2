@@ -17,6 +17,7 @@ typedef struct {
     int id;
     char nombre[Tam_Linea];
     pid_t pid;
+    int parado;
     } ttrabajo;
 
 ttrabajo trabajos[Tam_Linea];
@@ -91,7 +92,43 @@ static void arreglar_tuberias (int (*tubos)[2], int aux_tuberias) {   /* Cierra 
 }
 
 
+static void ejecutar_bg(int id)
+{
+    int k;
+    int encontrado = -1;
 
+    if (id == 0) {
+                                                                    /* Buscar el último trabajo pausado */
+        for (k = n_trabajos - 1; k >= 0; k--) {
+            if (trabajos[k].parado == 1) {
+                encontrado = k;
+                break;
+            }
+        }
+    } else {
+                                                                    /* Buscar por identificador */
+        for (k = 0; k < n_trabajos; k++) {
+            if (trabajos[k].id == id && trabajos[k].parado == 1) {
+                encontrado = k;
+                break;
+            }
+        }
+    }
+
+    if (encontrado == -1) {
+        return;
+    }
+
+    if (kill(trabajos[encontrado].pid, SIGCONT) == 0) {
+        trabajos[encontrado].parado = 0;
+
+        printf("[%d] %s ejecutándose en segundo plano\n",
+               trabajos[encontrado].id,
+               trabajos[encontrado].nombre);
+    } else {
+        perror("bg");
+    }
+}
 
 
 
@@ -111,7 +148,8 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
     long aux_val;                                                
     char *aux_end;                                               
     int aux_fd;                                                  
-
+    int id = 0;
+    char *fin;
 
 
 
@@ -177,7 +215,31 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
             continue;                                            
         
         }
+        
+        if (strcmp(lineas->commands[aux_3].argv[0], "bg") == 0) {
 
+            
+
+            if (lineas->ncommands > 1) {
+                fprintf(stderr, "bg: no se puede ejecutar con pipes\n"); /* Avisa si se intenta usar exit en tubería */
+                continue;
+            }
+
+            if (lineas->commands[aux_3].argv[1] != NULL) {
+
+                long valor = strtol(lineas->commands[aux_3].argv[1], &fin, 10); /*Convierte el argumento a número*/
+
+                if (*fin != '\0' || valor <= 0 || valor > 2147483647) {     /*Comprueba si el argumento es válido*/
+                    fprintf(stderr, "bg: identificador no válido\n");
+                    continue;
+                }
+
+                id = (int)valor;
+            }
+
+    ejecutar_bg(id);
+    continue;
+}
 
 
         if (strcmp(lineas->commands[aux_3].argv[0], "cd") == 0) { /* Comprueba si el mandato interno es cd */
@@ -325,8 +387,14 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
 
 
 
-        if (aux_pid == 0) {                                      /* Rama del proceso hijo */
-            
+        if (aux_pid == 0) {      
+               if (lineas->background == 1) {           /* Rama del proceso hijo */
+            signal(SIGINT, SIG_IGN);
+            signal(SIGTSTP, SIG_IGN);
+            } else {
+            signal(SIGINT, SIG_DFL);
+            signal(SIGTSTP, SIG_DFL);
+            }                            
             
 
             if (aux_3 > 0) {                                     /* Si no es el primer mandato, toma entrada de la tubería anterior */
@@ -444,7 +512,7 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
 
 
     if (lineas->background == 1) {
-
+            
     if (n_hijos > 0) {
       return 0;                                                 /* Si hay hijos en segundo plano, no esperamos a que terminen */
     }
@@ -453,10 +521,45 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
     } else {
 
      for (aux_3 = 0; aux_3 < n_hijos; aux_3++) {
-        waitpid(pids[aux_3], &aux_estado, 0);           /*Esperamos a que acaben los procesos*/
+
+    pid_t resultado;
+
+    resultado = waitpid(pids[aux_3], &aux_estado, WUNTRACED);
+
+    if (resultado > 0) {
+
+        if (WIFSTOPPED(aux_estado) && n_trabajos < Tam_Linea) {
+
+                trabajos[n_trabajos].id = siguiente_id;        /*Guardamos los datos del mandato por si tenemos que voler a ejecutarlo*/
+                trabajos[n_trabajos].pid = pids[aux_3];
+                trabajos[n_trabajos].parado = 1;
+
+                snprintf(trabajos[n_trabajos].nombre,
+                        Tam_Linea, "%s",
+                        lineas->commands[aux_3].argv[0]);
+
+                printf("[%d] %s parado\n",
+                    siguiente_id,
+                    trabajos[n_trabajos].nombre);
+
+                siguiente_id++;
+                n_trabajos++;
+                    }
+
+        else if (WIFSIGNALED(aux_estado)) {
+            printf("%s acabado\n",
+                   lineas->commands[aux_3].argv[0]);
+        }
+
+        else if (WIFEXITED(aux_estado)) {
+            printf("%s acabado\n",
+                   lineas->commands[aux_3].argv[0]);
+        }
     }
+}
 
     return 0;
+
     }
 
 
@@ -466,11 +569,14 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
 
 
 int main(void) {                                                 /* Bucle principal de la minishell */
-    
+    signal(SIGINT, SIG_IGN);
+    signal(SIGTSTP, SIG_IGN);
     tline *lineas;                                               
     int salir;                                                   
 
     while (1) {                                                  /* Repite hasta interrumpir o cerrar la entrada */
+
+        
                 
         while ((pid_terminado = waitpid(-1, &aux_estado, WNOHANG)) > 0) {
 
@@ -479,7 +585,7 @@ int main(void) {                                                 /* Bucle princi
         if (trabajos[i].pid == pid_terminado) {
 
         printf("[%d] %s terminado\n",
-        trabajos[i].id,
+        trabajos[i].id,                                                     
         trabajos[i].nombre);
 
             for (j = i; j < n_trabajos - 1; j++) {
