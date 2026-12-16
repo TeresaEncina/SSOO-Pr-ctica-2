@@ -6,6 +6,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <signal.h>
 #include "parser.h"
 
 
@@ -586,15 +587,7 @@ static int ejecutar(const tline *lineas) {                       /* Ejecuta los 
                 n_trabajos++;
                     }
 
-        else if (WIFSIGNALED(aux_estado)) {
-            printf("%s acabado\n",
-                   lineas->commands[aux_3].argv[0]);
-        }
 
-        else if (WIFEXITED(aux_estado)) {
-            printf("%s acabado\n",
-                   lineas->commands[aux_3].argv[0]);
-        }
     }
 }
 
@@ -618,7 +611,7 @@ int main(void) {                                                 /* Bucle princi
 
         
                 
-        while ((pid_terminado = waitpid(-1, &aux_estado, WNOHANG)) > 0) {
+        while ((pid_terminado = waitpid(-1, &aux_estado, WNOHANG)) > 0) {       
 
     for (i = 0; i < n_trabajos; i++) {
 
